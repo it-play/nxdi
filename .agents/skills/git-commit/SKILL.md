@@ -1,33 +1,17 @@
 ---
 name: git-commit
-description: Create Git commits by splitting changes into logical units following project conventions. Handles Git Flow automatically — detects develop branch and checks out a feature branch before committing.
+description: Create Git commits by splitting changes into logical units following project conventions.
 allowed-tools: Bash
 ---
 
 ## Step 0 — Branch Check (Required)
 
-Check the current branch first:
+Check the current branch and working tree. Follow the repository's current instructions and any explicit branch choice from the user.
 
 ```bash
 git branch --show-current
+git status --short --branch
 ```
-
-**If current branch is `develop`:**
-
-This project uses Git Flow. Feature branches must be created from `develop` and merged back into `develop`.
-
-1. Analyze all changes with `git status` and `git diff`
-2. Infer an appropriate branch name from the changes:
-   - Format: `<type>/<kebab-case-description>` — use the same type as the planned commit (exception: use `cicd/` for `ci/cd` type)
-   - Reflect the domain scope in the name
-   - Examples: `add/add-student-major-filter`, `fix/auth-api-key-deletion`, `refactor/optimize-club-query`
-3. Create and checkout the branch:
-   ```bash
-   git checkout -b <type>/<inferred-name>
-   ```
-4. Proceed with the commit flow below
-
-**If current branch is NOT `develop`:** proceed directly to the commit flow.
 
 ---
 
