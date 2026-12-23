@@ -1,4 +1,3 @@
-import { CalculateDividendPrincipalService } from "./calculate-dividend-principal-service.js";
 import { calculateExpectedInvestorDividend } from "../domain/dividend-allocation.js";
 import {
   candlesFromSnapshots,
@@ -8,12 +7,19 @@ import {
   monthlyDividendYieldCandlesFromSnapshots,
   pointsFromCandles,
   pointsFromSnapshots,
-  portfolioChangeRateFromMarketValue,
+  portfolioDailyChangeRate as calculatePortfolioDailyChangeRate,
   returnCandlesFromSnapshots,
   samplePoints
 } from "../domain/chart-metrics.js";
 import { dividendEligibleFromMonth } from "../domain/dividend-eligibility.js";
 import { investmentIntentAvailabilityFromAmounts } from "../domain/investment-intent-availability.js";
+import { investorBalances } from "../domain/investor-balances.js";
+import {
+  eligiblePayoutPrincipals,
+  isTotalReturnPrincipalEntryId,
+  totalReturnAccrualsFromRows
+} from "../domain/monthly-investor-payouts.js";
+import { DEFAULT_PAYOUT_MODE } from "../domain/payout-mode.js";
 import {
   PRODUCT_MAX_INVESTMENT_KRW,
   PRODUCT_MIN_INVESTMENT_KRW,
@@ -30,7 +36,17 @@ import {
 } from "../infrastructure/dividends.js";
 import { mapWithConcurrency } from "../infrastructure/concurrency.js";
 import { fetchMarketCandles, type MarketChart } from "../infrastructure/market-data.js";
-import { getManualPortfolioOverview, readPortfolioMarketValueKrw } from "../infrastructure/portfolio-store.js";
+import {
+  readMonthlyInvestorPayouts,
+  readPayoutMode,
+  readPayoutModes,
+  readTotalReturnAccruedKrw
+} from "../infrastructure/payouts.js";
+import {
+  getManualPortfolioOverview,
+  readPortfolioMarketValueKrw,
+  readRealizedProfitLoss
+} from "../infrastructure/portfolio-store.js";
 import {
   kstDateKey,
   readRoadmapEvents,
@@ -84,25 +100,18 @@ export async function publicHomeReadModel() {
     portfolioDividend,
     monthlyDividendRecords,
     disclosures,
-    dailyChartRecord,
-    dailyChangeChartRecord
+    dailyChartRecord
   ] =
     await Promise.all([
       forecastDividend(portfolio, portfolio.totalMarketValueKrw),
       summarizePortfolioDividend(portfolio),
       readMonthlyDividendRecords(),
       readDisclosures({ take: 3 }),
-      chartsFor(portfolio.holdings.map((holding) => holding.symbol), { range: "1y", interval: "1d", limit: 252 }),
-      chartsFor(portfolio.holdings.map((holding) => holding.symbol), { range: "1d", interval: "1d", limit: 1 })
+      chartsFor(portfolio.holdings.map((holding) => holding.symbol), { range: "1y", interval: "1d", limit: 252 })
     ]);
   const dailyCharts = new Map<string, MarketChart | null>(Object.entries(dailyChartRecord));
-  const dailyChangeCharts = new Map<string, MarketChart | null>(Object.entries(dailyChangeChartRecord));
   const { dailySnapshots, ...portfolioWithoutDailySnapshots } = portfolio;
-  const portfolioDailyChangeRate = portfolioChangeRateFromMarketValue({
-    holdings: portfolio.holdings,
-    charts: dailyChangeCharts,
-    exchangeRate: portfolio.exchangeRate
-  });
+  const portfolioDailyChangeRate = calculatePortfolioDailyChangeRate(portfolio.totalMarketValueKrw, dailySnapshots, new Date());
   const portfolioDailyPoints = samplePoints(pointsFromSnapshots(dailySnapshots));
   const holdingReturnPoints = samplePoints(pointsFromCandles(returnCandlesFromSnapshots(dailySnapshots)));
   const dividendYieldPoints = samplePoints(pointsFromCandles(
@@ -172,11 +181,12 @@ export async function stockReadModel(symbol: string) {
   const normalized = symbol.trim().toUpperCase();
   const holding = portfolio.holdings.find((item) => item.symbol.toUpperCase() === normalized);
   if (!holding) return null;
-  const [dividendRecord, dailyChart, weeklyChart, monthlyChart] = await Promise.all([
+  const [dividendRecord, dailyChart, weeklyChart, monthlyChart, realized] = await Promise.all([
     getDividendRecord(holding.symbol),
     fetchMarketCandles(holding.symbol, { range: "1mo", interval: "1d", limit: 2 }).catch(() => null),
     fetchMarketCandles(holding.symbol, { range: "1y", interval: "1wk", limit: 52 }).catch(() => null),
-    fetchMarketCandles(holding.symbol, { range: "5y", interval: "1mo", limit: 60 }).catch(() => null)
+    fetchMarketCandles(holding.symbol, { range: "5y", interval: "1mo", limit: 60 }).catch(() => null),
+    readRealizedProfitLoss(holding.symbol)
   ]);
   const annualDividendKrw = dividendRecord
     ? holding.quantity * (
@@ -194,9 +204,18 @@ export async function stockReadModel(symbol: string) {
     holding,
     dividendRecord: dividendRecord ?? null,
     dailyChangeRate: changeRateFromCandles(dailyChart?.candles ?? []),
+    realized,
     annualDividendKrw,
     holdingDividendYield,
-    returnCandles: holdingReturnCandles(monthlyChart?.candles ?? [], holding, portfolio.exchangeRate),
+    returnCandles: holdingReturnCandles(
+      monthlyChart?.candles ?? [],
+      holding,
+      portfolio.exchangeRate,
+      portfolio.dailySnapshots.map((snapshot) => ({
+        date: snapshot.date,
+        exchangeRate: snapshot.closeExchangeRate ?? snapshot.exchangeRate
+      }))
+    ),
     yieldCandles: holdingDividendYieldCandles(
       monthlyChart?.candles ?? [],
       annualDividendKrw ?? 0,
@@ -211,34 +230,25 @@ export const METRIC_SLUGS = ["daily-change", "holding-return", "dividend-yield"]
 export type MetricSlug = typeof METRIC_SLUGS[number];
 
 export async function metricReadModel(metric: MetricSlug) {
-  const portfolio = await getManualPortfolioOverview();
-  const [portfolioDividend, monthlyDividendRecords, dailyCharts] = await Promise.all([
+  const portfolio = await getManualPortfolioOverview({ includeObservations: true });
+  const [portfolioDividend, monthlyDividendRecords] = await Promise.all([
     summarizePortfolioDividend(portfolio),
-    metric === "dividend-yield" ? readMonthlyDividendRecords() : Promise.resolve([]),
-    metric === "daily-change"
-      ? chartsFor(portfolio.holdings.map((holding) => holding.symbol), { range: "1d", interval: "1d", limit: 1 })
-      : Promise.resolve({})
+    metric === "dividend-yield" ? readMonthlyDividendRecords() : Promise.resolve([])
   ]);
-  const dailyChartMap = new Map<string, MarketChart | null>(Object.entries(dailyCharts));
-  const candles = metric === "holding-return"
-    ? returnCandlesFromSnapshots(portfolio.dailySnapshots)
-    : metric === "dividend-yield"
-      ? monthlyDividendYieldCandlesFromSnapshots(
-          portfolio.dailySnapshots,
-          monthlyDividendRecords,
-          portfolioDividend.annualDividendKrw,
-          portfolio.totalMarketValueKrw
-        )
-      : candlesFromSnapshots(portfolio.dailySnapshots);
+  const snapshotCandles = metric === "holding-return" ? returnCandlesFromSnapshots : candlesFromSnapshots;
+  const candles = metric === "dividend-yield"
+    ? monthlyDividendYieldCandlesFromSnapshots(
+        portfolio.dailySnapshots,
+        monthlyDividendRecords,
+        portfolioDividend.annualDividendKrw,
+        portfolio.totalMarketValueKrw
+      )
+    : snapshotCandles(portfolio.dailySnapshots);
   const currentRate = metric === "holding-return"
     ? portfolioDividend.totalReturnRate
     : metric === "dividend-yield"
       ? portfolioDividend.dividendYield
-      : portfolioChangeRateFromMarketValue({
-          holdings: portfolio.holdings,
-          charts: dailyChartMap,
-          exchangeRate: portfolio.exchangeRate
-        });
+      : calculatePortfolioDailyChangeRate(portfolio.totalMarketValueKrw, portfolio.dailySnapshots, new Date());
 
   return {
     metric,
@@ -288,14 +298,18 @@ export async function simulationReadModel(requestedAmount: number) {
 }
 
 export async function intentsReadModel(userId: string) {
-  const [store, completedInvestmentIntentKrw, portfolioMarketValueKrw] = await Promise.all([
+  const [store, completedInvestmentIntentKrw, portfolioMarketValueKrw, payoutMode, totalReturnAccruedKrw] = await Promise.all([
     readStoreForUser(userId),
     readCompletedInvestmentIntentAmount(),
-    readPortfolioMarketValueKrw()
+    readPortfolioMarketValueKrw(),
+    readPayoutMode(userId),
+    readTotalReturnAccruedKrw(userId)
   ]);
   return {
     store,
-    withdrawalReference: withdrawalIntentReferenceForUser(store, userId),
+    payoutMode,
+    totalReturnAccruedKrw,
+    withdrawalReference: withdrawalIntentReferenceForUser(store, userId, totalReturnAccruedKrw),
     investmentAvailability: investmentIntentAvailabilityFromAmounts(
       completedInvestmentIntentKrw,
       portfolioMarketValueKrw
@@ -306,22 +320,25 @@ export async function intentsReadModel(userId: string) {
 
 export async function adminDashboardReadModel() {
   const roadmapToday = kstDateKey();
-  const roadmapHorizon = roadmapHorizonEndDate(roadmapToday);
-  const [store, portfolio, dividendRecords, monthlyDividendRecords, disclosures, roadmapEvents] = await Promise.all([
+  const [store, portfolio, dividendRecords, monthlyDividendRecords, disclosures, roadmapEvents, payoutRows, payoutModes] = await Promise.all([
     readStore(),
     getManualPortfolioOverview(),
     readDividendRecords(),
     readMonthlyDividendRecords(),
     readDisclosures(),
-    readRoadmapEvents()
+    readRoadmapEvents(),
+    readMonthlyInvestorPayouts(),
+    readPayoutModes()
   ]);
   const completedInvestments = store.investmentIntents.filter((intent) => intent.status === "COMPLETED");
   const completedWithdrawals = store.withdrawalIntents.filter((intent) => intent.status === "COMPLETED");
   const investmentById = new Map(completedInvestments.map((intent) => [intent.id, intent]));
-  const principalService = new CalculateDividendPrincipalService();
+  const investorByUserId = new Map(completedInvestments.map((intent) => [intent.userId, intent]));
+  const totalReturnAccruals = totalReturnAccrualsFromRows(payoutRows);
+  const bookedModes = new Map(payoutRows.map((row) => [`${row.dividendMonth}:${row.userId}`, row.payoutMode]));
   const dividendPrincipalsByMonth = Object.fromEntries(
     monthlyDividendRecords.map((record) => {
-      const principals = principalService.execute({
+      const principals = eligiblePayoutPrincipals({
         dividendMonth: record.dividendMonth,
         investments: completedInvestments.map((intent) => ({
           id: intent.id,
@@ -334,23 +351,29 @@ export async function adminDashboardReadModel() {
           userId: intent.userId,
           amountKrw: intent.amountKrw,
           completedAt: intent.updatedAt
-        }))
+        })),
+        totalReturnAccruals
       }).map((principal) => {
-        const intent = investmentById.get(principal.id);
-        if (!intent) throw new Error(`Completed investment intent ${principal.id} was not found`);
+        const isTotalReturnAccrual = isTotalReturnPrincipalEntryId(principal.id);
+        const intent = isTotalReturnAccrual ? investorByUserId.get(principal.userId) : investmentById.get(principal.id);
+        if (!intent && !isTotalReturnAccrual) throw new Error(`Completed investment intent ${principal.id} was not found`);
         const eligibleFromMonth = dividendEligibleFromMonth(principal.completedAt);
         if (!eligibleFromMonth) {
           throw new Error(`Completed investment intent ${principal.id} has an invalid updatedAt timestamp`);
         }
         return {
-          id: intent.id,
-          userId: intent.userId,
-          userName: intent.userName,
-          userEmail: intent.userEmail,
+          id: principal.id,
+          userId: principal.userId,
+          userName: intent?.userName ?? "투자자",
+          userEmail: intent?.userEmail ?? "",
           amountKrw: principal.amountKrw,
-          createdAt: intent.createdAt,
+          createdAt: isTotalReturnAccrual ? principal.completedAt : intent!.createdAt,
           updatedAt: principal.completedAt,
-          eligibleFromMonth
+          eligibleFromMonth,
+          source: isTotalReturnAccrual ? "TOTAL_RETURN_ACCRUAL" as const : "INVESTMENT_INTENT" as const,
+          payoutMode: bookedModes.get(`${record.dividendMonth}:${principal.userId}`) ??
+            payoutModes.get(principal.userId) ??
+            DEFAULT_PAYOUT_MODE
         };
       });
       return [record.dividendMonth, principals];
@@ -364,8 +387,8 @@ export async function adminDashboardReadModel() {
     disclosures,
     roadmapEvents,
     roadmapToday,
-    roadmapHorizon,
     dividendPrincipalsByMonth,
+    investorBalances: investorBalances(store, payoutRows, payoutModes),
     policy: productPolicyDto()
   };
 }

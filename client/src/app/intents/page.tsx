@@ -3,6 +3,7 @@ import path from "path";
 import { ArrowDownToLine, ArrowUpRight, LockKeyhole } from "lucide-react";
 import { AuthNavActions, DataGsmLoginButton } from "@/app/components/auth-actions";
 import { ApiMutationForm } from "@/app/components/api-mutation-form";
+import { ContactInput } from "@/app/components/contact-input";
 import { FormattedNumberInput } from "@/app/components/formatted-number-input";
 import { ToastStack, type ToastMessage } from "@/app/components/toast";
 import {
@@ -24,6 +25,7 @@ import {
 import { getMyIntents } from "@/lib/api";
 import { formatDateTime, formatKrw, formatNumber, statusLabel } from "@/lib/format";
 import { FLASH_COOKIE_NAME, getFlashMessages } from "@/lib/flash";
+import { PayoutModeToggle } from "./PayoutModeToggle";
 import { TermsAgreement } from "./TermsAgreement";
 
 function statusClass(status: string): "accepted" | "rejected" | "pending" {
@@ -77,7 +79,7 @@ function IntentGate({ messages }: { messages: ToastMessage[] }) {
 export default async function IntentsPage() {
   const [data, flashMessages] = await Promise.all([getMyIntents(), getFlashMessages()]);
   if (!data) return <IntentGate messages={flashMessages} />;
-  const { user, store, withdrawalReference, investmentAvailability, policy } = data;
+  const { user, store, payoutMode, totalReturnAccruedKrw, withdrawalReference, investmentAvailability, policy } = data;
 
   const [termsMarkdown, dividendPolicyMarkdown] = await Promise.all([
     readProductDescription(),
@@ -132,8 +134,9 @@ export default async function IntentsPage() {
               <input id="depositorName" name="depositorName" defaultValue={user.name} required />
             </Field>
             <Field htmlFor="investContact" label="전화번호 또는 이메일">
-              <input id="investContact" name="contact" placeholder="010-0000-0000 또는 name@example.com" required />
+              <ContactInput id="investContact" name="contact" placeholder="010-0000-0000 또는 name@example.com" required />
             </Field>
+            <PayoutModeToggle key={payoutMode ?? "unset"} currentMode={payoutMode} />
             <TermsAgreement markdown={termsMarkdown} />
             <TermsAgreement
               markdown={dividendPolicyMarkdown}
@@ -166,6 +169,7 @@ export default async function IntentsPage() {
           </h2>
           <p className="lede">
             완료된 투자 의향 잔액 범위에서 출금 의향을 제출할 수 있습니다.
+            {totalReturnAccruedKrw > 0 ? ` 토탈 리턴 누적 편입액 ${formatKrw(totalReturnAccruedKrw)}이 포함됩니다.` : null}
           </p>
           <ApiMutationForm action="/api/intents/withdraw" className="form" method="post" resetOnSuccess>
             <Field htmlFor="withdrawAmount" label="출금 의향 금액 (원화)">
@@ -191,7 +195,7 @@ export default async function IntentsPage() {
               <input disabled={!canRequestWithdrawal} id="accountHolder" name="accountHolder" defaultValue={user.name} required />
             </Field>
             <Field htmlFor="withdrawContact" label="전화번호 또는 이메일">
-              <input
+              <ContactInput
                 disabled={!canRequestWithdrawal}
                 id="withdrawContact"
                 name="contact"

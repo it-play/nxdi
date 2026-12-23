@@ -4,7 +4,6 @@ import { DividendForecastView } from "@/app/components/dividend-forecast-view";
 import { FormattedNumberInput } from "@/app/components/formatted-number-input";
 import {
   AppShell,
-  ButtonLink,
   CtaPanel,
   Field,
   Form,
@@ -58,18 +57,13 @@ export default async function SimulationPage({ searchParams }: SimulationPagePro
         title="투자 의향 배당 시뮬레이션"
         description="현재 운용종목과 완료된 투자·출금 의향 잔액을 참고해 정책 적용 예상치를 계산합니다. 의향이나 계산값은 계약·원금·지급권을 만들지 않습니다."
         backLink={{ href: "/" }}
-        actions={
-          <ButtonLink href="#forecast-section">
-            결과 보기
-          </ButtonLink>
-        }
       />
 
-      <SectionHeader title="정책 적용 참고 예상액" description={`운용보수 ${formatPercent(policy.managementFeeRate)}를 반영하고 세금·외부 비용은 반영하지 않은 비구속적 가정값입니다.`} />
+      <SectionHeader title="정책 적용 참고 예상액" description={`연 운용보수율 ${formatPercent(policy.annualManagementFeeRate)}를 월 환산해 배분액 한도에서 공제한 비구속적 가정값입니다. 세금·외부 비용은 반영하지 않습니다.`} />
 
       <Grid columns={2}>
         <CtaPanel>
-          <Form method="get">
+          <Form className="simulation-amount-form" method="get">
             <Field htmlFor="amountKrw" label="가정 투자금 (원화)">
               <FormattedNumberInput
                 defaultValue={normalizedAmount}
@@ -79,7 +73,6 @@ export default async function SimulationPage({ searchParams }: SimulationPagePro
                 name="amountKrw"
                 placeholder="예: 100,000"
                 required
-                step="10000"
               />
               <p className="field-help">
                 {formatKrw(policy.minInvestmentKrw)} 이상 {formatKrw(policy.maxInvestmentKrw)} 이하로 입력하면 쉼표가 자동으로 표시됩니다.
@@ -122,6 +115,11 @@ export default async function SimulationPage({ searchParams }: SimulationPagePro
         description="정책 배분 전 가정 투자금의 종목별 예상 배당입니다. 실제 지급액은 위 정책 적용 결과를 확인하세요."
       />
 
+      {(forecast.cashAllocationKrw ?? 0) > 0 ? (
+        <List className="mb-16">
+          <ListRow title="현금성 자산 배정액" description="현재 현금 비중에 따라 배정합니다. 예상 이자·배당은 별도로 가정하지 않습니다." value={formatKrw(forecast.cashAllocationKrw ?? 0)} />
+        </List>
+      ) : null}
       <DividendForecastView lines={forecast.lines} />
     </AppShell>
   );

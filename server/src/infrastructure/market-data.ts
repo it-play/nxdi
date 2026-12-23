@@ -80,6 +80,7 @@ type YahooChartMeta = {
 type YahooChartResult = {
   meta?: YahooChartMeta;
   timestamp?: number[];
+  events?: { dividends?: Record<string, YahooDividendEvent> };
   indicators?: {
     quote?: Array<{
       open?: Array<number | null>;
@@ -181,11 +182,11 @@ function fmpApiKey() {
 }
 
 function krxOpenApiKey() {
-  return process.env.KRX_OPENAPI_AUTH_KEY?.trim() ?? process.env.KRX_AUTH_KEY?.trim();
+  return process.env.KRX_OPENAPI_AUTH_KEY?.trim() || process.env.KRX_AUTH_KEY?.trim() || undefined;
 }
 
 function openDartApiKey() {
-  return process.env.OPENDART_API_KEY?.trim() ?? process.env.DART_API_KEY?.trim();
+  return process.env.OPENDART_API_KEY?.trim() || process.env.DART_API_KEY?.trim() || undefined;
 }
 
 async function fetchWithTimeout(
@@ -320,7 +321,7 @@ async function readOpenDartCorpCodes(timeoutMs = 8000) {
   const entry = zip.getEntry("CORPCODE.xml");
   if (!entry) return [];
 
-  const parser = new XMLParser({ ignoreAttributes: false, trimValues: true });
+  const parser = new XMLParser({ ignoreAttributes: false, trimValues: true, parseTagValue: false });
   const parsed = parser.parse(entry.getData().toString("utf-8")) as {
     result?: { list?: OpenDartCorpCodeRow | OpenDartCorpCodeRow[] };
   };
@@ -432,9 +433,13 @@ async function readKrxSymbols() {
     })
   );
 
-  cachedKrxSymbols = mergeSearchResults([], groups.flat());
-  cachedKrxSymbolsAt = now;
-  return cachedKrxSymbols;
+  const symbols = mergeSearchResults([], groups.flat());
+  // An empty result means every KRX request failed; retry on the next call instead of caching it.
+  if (symbols.length > 0) {
+    cachedKrxSymbols = symbols;
+    cachedKrxSymbolsAt = now;
+  }
+  return symbols;
 }
 
 async function searchKrxSymbols(query: string): Promise<SymbolSearchResult[]> {
@@ -666,9 +671,15 @@ function mergeSearchResults(
     .slice(0, 15);
 }
 
+const KST_OFFSET_MS = 9 * 60 * 60 * 1000;
+
+function kstMonth(time: number) {
+  return new Date(time + KST_OFFSET_MS).getUTCMonth() + 1;
+}
+
 function monthsFromDates(dates: string[]) {
   const months = dates
-    .map((date) => new Date(date).getMonth() + 1)
+    .map((date) => kstMonth(new Date(date).getTime()))
     .filter((month) => month >= 1 && month <= 12);
   return [...new Set(months)].sort((a, b) => a - b);
 }
@@ -724,7 +735,9 @@ async function fetchYahooDividendRecord(symbol: string): Promise<DividendRecord 
     });
     if (!response.ok) continue;
 
-    const json = await response.json() as { chart?: { result?: Array<{ meta?: YahooChartMeta; events?: { dividends?: Record<string, YahooDividendEvent> } }> } };
+    const json = await response.json() as { chart?: { result?: YahooChartResult[]; error?: unknown } };
+    if (json.chart?.error) continue;
+
     const result = json.chart?.result?.[0];
     const dividends = result?.events?.dividends;
     const rows = Object.values(dividends ?? {})
@@ -732,10 +745,16 @@ async function fetchYahooDividendRecord(symbol: string): Promise<DividendRecord 
       .sort((a, b) => Number(b.date) - Number(a.date))
       .slice(0, 12);
 
-    if (rows.length === 0) continue;
+    const regularMarketPrice = result?.meta?.regularMarketPrice ?? result?.meta?.chartPreviousClose;
+    if (rows.length === 0) {
+      const verifiedSecurity = result?.meta?.symbol?.toUpperCase() === yahooSymbol &&
+        Array.isArray(result.timestamp) &&
+        result.timestamp.some((time) => Number.isFinite(time) && time > 0) &&
+        typeof regularMarketPrice === "number" && Number.isFinite(regularMarketPrice) && regularMarketPrice > 0;
+      if (!verifiedSecurity || Object.keys(dividends ?? {}).length > 0) continue;
+    }
 
     const annualDividendPerShare = annualDividendFromYahooRows(rows);
-    const regularMarketPrice = result?.meta?.regularMarketPrice ?? result?.meta?.chartPreviousClose;
 
     return {
       symbol: normalizeKrSecurityCode(normalized) ? normalizeKrSecurityCode(normalized) ?? normalized : normalized,
@@ -746,10 +765,12 @@ async function fetchYahooDividendRecord(symbol: string): Promise<DividendRecord 
           ? annualDividendPerShare / regularMarketPrice
           : undefined,
       expectedPaymentMonths: [
-        ...new Set(rows.map((row) => new Date(Number(row.date) * 1000).getMonth() + 1))
+        ...new Set(rows.map((row) => kstMonth(Number(row.date) * 1000)))
       ].sort((a, b) => a - b),
-      lastDividendPerShare: Number(rows[0]?.amount ?? 0),
-      memo: "Yahoo Finance 배당 이력에서 추정됨. 지급일/기준일은 별도 검증 필요"
+      lastDividendPerShare: rows.length > 0 ? Number(rows[0]?.amount) : undefined,
+      memo: rows.length > 0
+        ? "Yahoo Finance 배당 이력에서 추정됨. 지급일/기준일은 별도 검증 필요"
+        : "Yahoo Finance 시세 및 배당 이력 조회 완료. 지급 이력이 없어 연 배당 0원으로 반영"
     };
   }
 

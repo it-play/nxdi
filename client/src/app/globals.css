@@ -326,14 +326,6 @@ button.full,
   position: relative;
 }
 
-.top-section {
-  background: var(--surface);
-  border-bottom-left-radius: var(--tds-radius-xl);
-  border-bottom-right-radius: var(--tds-radius-xl);
-  margin: 0 calc(clamp(var(--tds-space-5), 3vw, 36px) * -1) var(--tds-space-2);
-  padding: 28px clamp(var(--tds-space-5), 3vw, 36px) 24px;
-}
-
 .fund-eyebrow {
   align-items: center;
   color: rgba(255, 255, 255, 0.68);
@@ -375,17 +367,6 @@ button.full,
   font-size: var(--tds-text-md);
   margin: 0;
   max-width: 680px;
-}
-
-.top-section h2 {
-  color: var(--text);
-  font-size: var(--tds-title-md);
-  margin: 0 0 var(--tds-space-2);
-}
-
-.top-section p {
-  color: var(--muted);
-  margin: 0;
 }
 
 .hero-back-link {
@@ -1845,6 +1826,10 @@ button.investment-intake-paused:disabled {
   gap: var(--tds-space-2);
 }
 
+.simulation-amount-form {
+  align-content: space-between;
+}
+
 .api-mutation-form[aria-busy="true"] button[type="submit"] {
   cursor: progress;
   opacity: 0.62;
@@ -2056,6 +2041,129 @@ button.investment-intake-paused:disabled {
   margin: -2px 0 0;
 }
 
+.field-label {
+  color: var(--muted);
+  font-size: var(--tds-text-xs);
+  font-weight: 700;
+}
+
+.payout-mode-toggle {
+  background: var(--surface-muted);
+  border-radius: var(--tds-radius-md);
+  display: grid;
+  gap: 2px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  padding: 3px;
+}
+
+.payout-mode-toggle label {
+  align-items: center;
+  border-radius: var(--tds-radius-sm);
+  color: var(--muted);
+  cursor: pointer;
+  display: flex;
+  font-size: var(--tds-text-sm);
+  font-weight: 800;
+  justify-content: center;
+  min-height: 36px;
+  padding: 6px var(--tds-space-3);
+  position: relative;
+}
+
+.payout-mode-toggle label:hover {
+  color: var(--text);
+}
+
+.payout-mode-toggle label:has(input:checked) {
+  background: var(--accent);
+  box-shadow: var(--shadow);
+  color: #fff;
+}
+
+.payout-mode-toggle label:has(input:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.payout-mode-toggle input {
+  height: 1px;
+  opacity: 0;
+  position: absolute;
+  width: 1px;
+}
+
+.terms-modal.payout-mode-confirm {
+  grid-template-rows: auto auto auto;
+  width: min(440px, calc(100vw - 40px));
+}
+
+.payout-mode-confirm-body {
+  color: var(--muted);
+  display: grid;
+  font-size: var(--tds-text-sm);
+  gap: var(--tds-space-2);
+  padding: var(--tds-space-4) var(--tds-space-5) 0;
+}
+
+.payout-mode-confirm-body p {
+  margin: 0;
+}
+
+.payout-mode-confirm-actions {
+  display: flex;
+  gap: var(--tds-space-2);
+  justify-content: flex-end;
+  padding: var(--tds-space-4) var(--tds-space-5) var(--tds-space-5);
+}
+
+.field-error {
+  color: var(--danger);
+  font-size: var(--tds-text-xs);
+  font-weight: 600;
+  margin: 0;
+  text-align: left;
+}
+
+.terms-agreement + .field-error {
+  margin-top: calc(var(--tds-space-1) * -1);
+}
+
+.field-invalid input:not([type="checkbox"]):not([type="radio"]),
+.field-invalid textarea,
+.field-invalid select {
+  background: var(--danger-soft);
+  border-color: var(--danger);
+}
+
+.field-invalid input::placeholder,
+.field-invalid textarea::placeholder {
+  color: var(--danger);
+  opacity: 0.7;
+}
+
+.terms-agreement.field-invalid {
+  background: var(--danger-soft);
+  border-color: var(--danger);
+}
+
+.field-shake {
+  animation: field-shake 0.36s ease-in-out;
+}
+
+@keyframes field-shake {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-6px); }
+  40% { transform: translateX(5px); }
+  60% { transform: translateX(-4px); }
+  80% { transform: translateX(2px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .field-shake {
+    animation: none;
+  }
+}
+
 .inline-fields {
   align-items: end;
   display: grid;
@@ -2119,6 +2227,11 @@ button.investment-intake-paused:disabled {
 
 .holding-summary .risk-badge.high {
   color: var(--danger);
+}
+
+.cash-summary em {
+  overflow-wrap: anywhere;
+  white-space: normal;
 }
 
 .inline-fields.exchange {
@@ -2271,29 +2384,6 @@ button.investment-intake-paused:disabled {
   width: 210mm;
 }
 
-.certificate-frame {
-  border: 1px solid #9fa8b8;
-  inset: 8mm;
-  pointer-events: none;
-  position: absolute;
-}
-
-.certificate-frame::before {
-  border: 3px double #293552;
-  content: "";
-  inset: 2.2mm;
-  position: absolute;
-}
-
-.certificate-document-header {
-  align-items: flex-start;
-  border-bottom: 2px solid var(--certificate-ink);
-  display: flex;
-  justify-content: space-between;
-  padding: 0 1mm 5mm;
-  position: relative;
-}
-
 .certificate-identity {
   align-items: center;
   display: flex;
@@ -2329,117 +2419,6 @@ button.investment-intake-paused:disabled {
   font-size: 6.6pt;
   letter-spacing: 0.035em;
   margin-top: 1mm;
-}
-
-.certificate-document-meta {
-  display: grid;
-  gap: 1.5mm;
-  margin: 0;
-  min-width: 67mm;
-}
-
-.certificate-document-meta div {
-  display: grid;
-  gap: 2mm;
-  grid-template-columns: 17mm 1fr;
-}
-
-.certificate-document-meta dt,
-.certificate-document-meta dd {
-  font-size: 7.4pt;
-  line-height: 1.35;
-  margin: 0;
-}
-
-.certificate-document-meta dt {
-  color: var(--certificate-muted);
-  font-weight: 700;
-}
-
-.certificate-document-meta dd {
-  font-family: "SFMono-Regular", Consolas, monospace;
-  font-weight: 700;
-  text-align: right;
-}
-
-.certificate-title-block {
-  margin-top: 22mm;
-  text-align: center;
-}
-
-.certificate-title-block p,
-.certificate-title-block span {
-  color: var(--certificate-muted);
-  font-family: Georgia, "Times New Roman", serif;
-  font-size: 7pt;
-  font-weight: 700;
-  letter-spacing: 0.28em;
-  margin: 0;
-}
-
-.certificate-title-block h1 {
-  font-family: "Nanum Myeongjo", "Batang", "AppleMyungjo", serif;
-  font-size: 25pt;
-  font-weight: 700;
-  letter-spacing: 0.17em;
-  line-height: 1.3;
-  margin: 4mm 0 3mm;
-  padding-left: 0.17em;
-}
-
-.certificate-statement {
-  font-family: "Nanum Myeongjo", "Batang", "AppleMyungjo", serif;
-  font-size: 10.5pt;
-  line-height: 1.9;
-  margin: 15mm auto 9mm;
-  max-width: 144mm;
-  text-align: center;
-  word-break: keep-all;
-}
-
-.certificate-records {
-  border-top: 2px solid var(--certificate-ink);
-  margin: 0;
-}
-
-.certificate-records > div {
-  align-items: stretch;
-  border-bottom: 1px solid var(--certificate-line);
-  display: grid;
-  grid-template-columns: 50mm 1fr;
-  min-height: 13mm;
-}
-
-.certificate-records dt,
-.certificate-records dd {
-  align-items: center;
-  display: flex;
-  margin: 0;
-  padding: 3mm 4mm;
-}
-
-.certificate-records dt {
-  background: #f4f5f7;
-  border-right: 1px solid var(--certificate-line);
-  font-size: 8.5pt;
-  font-weight: 800;
-  letter-spacing: -0.01em;
-}
-
-.certificate-records dd {
-  font-size: 9.5pt;
-  font-weight: 650;
-}
-
-.certificate-records .certificate-amount-row {
-  min-height: 17mm;
-}
-
-.certificate-records .certificate-amount-row dd {
-  font-family: "Nanum Myeongjo", "Batang", "AppleMyungjo", serif;
-  font-size: 15pt;
-  font-weight: 700;
-  letter-spacing: 0.02em;
 }
 
 .certificate-record-id {
@@ -2493,73 +2472,6 @@ button.investment-intake-paused:disabled {
   letter-spacing: 0.09em;
 }
 
-.certificate-issuer {
-  align-items: baseline;
-  display: flex;
-  gap: 6mm;
-  margin-top: 8mm;
-  min-width: 75mm;
-  position: relative;
-}
-
-.certificate-issuer > span {
-  color: var(--certificate-muted);
-  font-size: 8pt;
-  font-weight: 700;
-}
-
-.certificate-issuer > strong {
-  font-family: Georgia, "Times New Roman", serif;
-  font-size: 15pt;
-  letter-spacing: 0.05em;
-}
-
-.certificate-seal {
-  align-items: center;
-  border: 2.5px solid #ad1f2a;
-  border-radius: 50%;
-  bottom: -12mm;
-  color: #ad1f2a;
-  display: flex;
-  flex-direction: column;
-  height: 23mm;
-  justify-content: center;
-  opacity: 0.88;
-  position: absolute;
-  right: -3mm;
-  rotate: -8deg;
-  width: 23mm;
-}
-
-.certificate-seal::before {
-  border: 1px solid #ad1f2a;
-  border-radius: 50%;
-  content: "";
-  inset: 1.2mm;
-  position: absolute;
-}
-
-.certificate-seal span,
-.certificate-seal strong {
-  position: relative;
-  z-index: 1;
-}
-
-.certificate-seal span {
-  font-family: Georgia, "Times New Roman", serif;
-  font-size: 4.7pt;
-  font-weight: 700;
-  letter-spacing: 0.12em;
-  margin-left: 0.12em;
-}
-
-.certificate-seal strong {
-  font-family: "Batang", "AppleMyungjo", serif;
-  font-size: 10.5pt;
-  letter-spacing: 0.08em;
-  margin-left: 0.08em;
-}
-
 .certificate-footer {
   border-top: 1px solid var(--certificate-line);
   color: var(--certificate-muted);
@@ -2594,7 +2506,7 @@ button.investment-intake-paused:disabled {
   }
 
   .certificate-actions,
-  .tds-toast-viewport {
+  .tds-toast-stack {
     display: none !important;
   }
 
@@ -2865,40 +2777,31 @@ button.investment-intake-paused:disabled {
 
 .certificate-issuer {
   align-items: center;
-  gap: 3mm;
+  display: flex;
   justify-content: center;
   margin: 7mm auto 0;
-  min-height: 18mm;
-  min-width: 0;
-  width: 60mm;
 }
 
 .certificate-issuer > span {
   color: var(--certificate-ink);
   font-size: 8.5pt;
+  font-weight: 700;
+  margin-inline-end: 3mm;
 }
 
-.certificate-issuer-signature {
-  display: block;
-  height: 16mm;
-  position: relative;
-  width: 27mm;
-}
-
-.certificate-signature-image {
-  height: auto;
-  left: 0;
-  position: absolute;
-  top: 4.75mm;
-  width: 16mm;
+.certificate-issuer > strong {
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 15pt;
+  letter-spacing: 0.05em;
 }
 
 .certificate-seal-image {
   height: auto;
-  left: 10.5mm;
-  position: absolute;
-  top: 1.2mm;
-  width: 13.5mm;
+  margin-inline-start: -8.3mm;
+  mix-blend-mode: multiply;
+  opacity: 0.85;
+  transform: translateY(-2.1mm) rotate(-6deg);
+  width: 18mm;
 }
 
 .certificate-notice {
@@ -2950,8 +2853,12 @@ button.investment-intake-paused:disabled {
   break-after: auto;
 }
 
-.portfolio-holdings-section {
-  margin-top: 5mm;
+.portfolio-certificate-sheet .certificate-form-header h1 {
+  margin: 3mm 0 4mm;
+}
+
+.portfolio-certificate-sheet .certificate-section {
+  margin-top: 3.5mm;
 }
 
 .portfolio-certificate-table {
@@ -3033,6 +2940,10 @@ button.investment-intake-paused:disabled {
   word-break: break-all;
 }
 
+.portfolio-certificate-approval {
+  flex: none;
+}
+
 .portfolio-certificate-approval > p {
   font-size: 8.5pt;
   line-height: 1.65;
@@ -3041,7 +2952,6 @@ button.investment-intake-paused:disabled {
 
 .portfolio-certificate-approval .certificate-issuer {
   margin-top: 3mm;
-  min-height: 13mm;
 }
 
 .portfolio-certificate-notice {
@@ -3227,6 +3137,17 @@ button.investment-intake-paused:disabled {
   overflow: auto;
   padding: var(--tds-space-5);
   width: min(880px, calc(100vw - 40px));
+}
+
+.cash-balance-modal {
+  border: 0;
+  color: var(--text);
+  margin: auto;
+  width: min(480px, calc(100vw - 40px));
+}
+
+.cash-balance-modal::backdrop {
+  background: rgba(17, 24, 39, 0.34);
 }
 
 .holding-delete-confirmation-backdrop {
@@ -4574,19 +4495,6 @@ button.roadmap-pin-more:hover {
   margin-bottom: 4px;
 }
 
-.roadmap-editor-window {
-  align-items: center;
-  background: var(--accent-soft);
-  border-radius: 999px;
-  color: var(--accent-dark);
-  display: flex;
-  flex: 0 0 auto;
-  font-size: var(--tds-text-xs);
-  font-weight: 800;
-  gap: 6px;
-  padding: 8px var(--tds-space-3);
-}
-
 .roadmap-editor-layout {
   display: grid;
   gap: var(--tds-space-4);
@@ -5129,10 +5037,6 @@ button.ghost.danger {
     justify-content: flex-end;
   }
 
-  .roadmap-editor-window {
-    align-self: flex-start;
-  }
-
   .roadmap-disclosure-list {
     grid-template-columns: 1fr;
   }
@@ -5426,16 +5330,14 @@ button.ghost.danger {
     min-width: 0;
   }
 
-  .hero-band,
-  .top-section {
+  .hero-band {
     border-bottom-left-radius: var(--tds-radius-lg);
     border-bottom-right-radius: var(--tds-radius-lg);
     margin: 0 calc(var(--tds-space-4) * -1) var(--tds-space-2);
     padding: var(--tds-space-5) var(--tds-space-4);
   }
 
-  .hero-band h2,
-  .top-section h2 {
+  .hero-band h2 {
     font-size: 22px;
   }
 
@@ -5517,6 +5419,11 @@ button.ghost.danger {
     max-height: calc(100vh - 24px);
     padding: var(--tds-space-4);
     width: 100%;
+  }
+
+  .cash-balance-modal {
+    margin: auto 0 0;
+    max-width: 100%;
   }
 
   .holding-modal-grid,

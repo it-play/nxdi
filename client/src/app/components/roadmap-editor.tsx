@@ -1,10 +1,10 @@
 "use client";
 
 import {
-  CalendarDays,
   Check,
   GripVertical,
   History,
+  LocateFixed,
   MapPinned,
   Plus,
   Save,
@@ -25,6 +25,7 @@ import {
   roadmapCategoryLabel,
   roadmapDateKeys,
   roadmapKindLabel,
+  sortRoadmapEvents,
   stripDisclosureTag
 } from "@/lib/roadmap";
 import type {
@@ -71,14 +72,6 @@ type MouseDragState = {
   startScrollLeft: number;
   didDrag: boolean;
 };
-
-function sortEvents(events: RoadmapEvent[]) {
-  return [...events].sort(
-    (left, right) =>
-      left.eventDate.localeCompare(right.eventDate) ||
-      left.createdAt.localeCompare(right.createdAt)
-  );
-}
 
 function addEditorPageDays(dateKey: string, days: number) {
   try {
@@ -142,7 +135,7 @@ async function requestJson<T>(url: string, init: RequestInit) {
   const response = await fetch(url, {
     ...init,
     headers: {
-      "Content-Type": "application/json",
+      ...(init.body == null ? {} : { "Content-Type": "application/json" }),
       ...init.headers
     }
   });
@@ -299,7 +292,7 @@ export function RoadmapEditor({ events, disclosures, today }: RoadmapEditorProps
   const loadInProgressRef = useRef(false);
   const pendingPrependRef = useRef<{ scrollLeft: number; scrollWidth: number } | null>(null);
   const pendingCenterDateRef = useRef<string | null>(initialAnchorDateRef.current);
-  const [roadmapEvents, setRoadmapEvents] = useState(() => sortEvents(events));
+  const [roadmapEvents, setRoadmapEvents] = useState(() => sortRoadmapEvents(events));
   const [rangeStart, setRangeStart] = useState(() =>
     addEditorPageDays(initialAnchorDateRef.current, -EDITOR_DATE_PAGE_DAYS)
   );
@@ -559,7 +552,7 @@ export function RoadmapEditor({ events, disclosures, today }: RoadmapEditorProps
           })
         }
       );
-      setRoadmapEvents((current) => sortEvents([...current, response.event]));
+      setRoadmapEvents((current) => sortRoadmapEvents([...current, response.event]));
       setSelectedEventId(response.event.id);
       setExpandedDateKeys((current) => new Set(current).add(response.event.eventDate));
       centerDateInTimeline(response.event.eventDate);
@@ -594,7 +587,7 @@ export function RoadmapEditor({ events, disclosures, today }: RoadmapEditorProps
         { method: "PATCH", body: JSON.stringify({ eventDate }) }
       );
       setRoadmapEvents((current) =>
-        sortEvents(current.map((event) => (event.id === eventId ? response.event : event)))
+        sortRoadmapEvents(current.map((event) => (event.id === eventId ? response.event : event)))
       );
       centerDateInTimeline(response.event.eventDate);
       setStatus({
@@ -627,7 +620,7 @@ export function RoadmapEditor({ events, disclosures, today }: RoadmapEditorProps
         { method: "PATCH", body: JSON.stringify(input) }
       );
       setRoadmapEvents((current) =>
-        sortEvents(current.map((event) => (event.id === eventId ? response.event : event)))
+        sortRoadmapEvents(current.map((event) => (event.id === eventId ? response.event : event)))
       );
       if (response.event.eventDate !== currentEvent.eventDate) {
         centerDateInTimeline(response.event.eventDate);
@@ -739,10 +732,6 @@ export function RoadmapEditor({ events, disclosures, today }: RoadmapEditorProps
         <div>
           <h2 id={`${editorId}-title`}>로드맵 편집</h2>
         </div>
-        <div className="roadmap-editor-window" aria-label="편집 가능한 날짜">
-          <CalendarDays size={17} aria-hidden="true" />
-          <span>날짜 제한 없음</span>
-        </div>
       </header>
 
       <div className="roadmap-editor-layout">
@@ -835,6 +824,10 @@ export function RoadmapEditor({ events, disclosures, today }: RoadmapEditorProps
                 <span className="roadmap-editor-eyebrow">2. 날짜에 놓기</span>
                 <h3 id={`${editorId}-timeline-title`}>전체 로드맵</h3>
               </div>
+              <button className="roadmap-today-button" type="button" onClick={() => centerDateInTimeline(today)}>
+                <LocateFixed size={16} aria-hidden="true" />
+                <span>오늘</span>
+              </button>
             </header>
 
             <div

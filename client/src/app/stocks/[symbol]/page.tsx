@@ -14,7 +14,7 @@ import {
   TextLink,
   Top
 } from "@/app/components/tds";
-import { getStock } from "@/lib/api";
+import { getStock, type RealizedProfitLossDto } from "@/lib/api";
 import { formatCurrency, formatKrw, formatNumber } from "@/lib/format";
 import { stockFullLabel, stockPrimaryLabel, stockSecondaryLabel } from "@/lib/stock-display";
 import type { DividendRecord, Holding } from "@/lib/types";
@@ -24,6 +24,11 @@ type StockDetailProps = {
     symbol: string;
   }>;
 };
+
+function realizedValue(realized: RealizedProfitLossDto, amountKrw: number) {
+  const unrecorded = realized.unrecordedSaleCount > 0 ? ` (이전 매도 ${realized.unrecordedSaleCount}건 미집계)` : "";
+  return `${formatKrw(amountKrw)}${unrecorded}`;
+}
 
 function formatPercent(value?: number) {
   if (typeof value !== "number" || !Number.isFinite(value)) return "-";
@@ -75,6 +80,7 @@ export default async function StockDetailPage({ params }: StockDetailProps) {
     holding,
     dividendRecord,
     dailyChangeRate,
+    realized,
     annualDividendKrw,
     holdingDividendYield,
     returnCandles,
@@ -125,7 +131,6 @@ export default async function StockDetailPage({ params }: StockDetailProps) {
       <CandleChart
         candles={weeklyCandles}
         label={`${fullLabel} 최근 1년 주봉 캔들 차트`}
-        size="detail"
         valueFormat={holding.currency === "USD" ? "usd" : "krw"}
       />
 
@@ -138,7 +143,6 @@ export default async function StockDetailPage({ params }: StockDetailProps) {
           <CandleChart
             label={`${fullLabel} 보유 수익률 월봉 캔들`}
             candles={returnCandles}
-            size="detail"
             valueFormat="percent"
             dateGranularity="month"
           />
@@ -149,7 +153,6 @@ export default async function StockDetailPage({ params }: StockDetailProps) {
           <CandleChart
             label={`${fullLabel} 배당수익률 월봉 캔들`}
             candles={yieldCandles}
-            size="detail"
             valueFormat="percent"
             dateGranularity="month"
           />
@@ -179,6 +182,16 @@ export default async function StockDetailPage({ params }: StockDetailProps) {
               value={holding.fxGainLossKrw !== undefined ? formatKrw(holding.fxGainLossKrw) : "-"}
             />
           </>
+        ) : null}
+        <ListRow
+          title="실현 손익"
+          value={realizedValue(realized, realized.realizedProfitLossKrw)}
+        />
+        {holding.currency === "USD" ? (
+          <ListRow
+            title="실현 환차손익"
+            value={realizedValue(realized, realized.realizedFxGainLossKrw)}
+          />
         ) : null}
         <ListRow
           title="평균 매수가"

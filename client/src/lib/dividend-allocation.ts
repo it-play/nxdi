@@ -1,10 +1,35 @@
+import type { DividendAllocationIntentDto } from "./api";
+
+type DividendInvestorBalance = Pick<DividendAllocationIntentDto, "userId" | "userName" | "userEmail" | "payoutMode"> & {
+  eligiblePrincipalKrw: number;
+  totalReturnBalanceKrw: number;
+};
+
+export function dividendBalancesByInvestor(principals: readonly DividendAllocationIntentDto[]) {
+  const investors = new Map<string, DividendInvestorBalance>();
+  for (const principal of principals) {
+    const balance = investors.get(principal.userId) ?? {
+      userId: principal.userId,
+      userName: principal.userName,
+      userEmail: principal.userEmail,
+      payoutMode: principal.payoutMode,
+      eligiblePrincipalKrw: 0,
+      totalReturnBalanceKrw: 0
+    };
+    balance.eligiblePrincipalKrw += principal.amountKrw;
+    if (principal.source === "TOTAL_RETURN_ACCRUAL") balance.totalReturnBalanceKrw += principal.amountKrw;
+    investors.set(principal.userId, balance);
+  }
+  return [...investors.values()];
+}
+
 export type DividendAllocationInput = {
   actualDividendKrw: number;
   selectedInvestmentKrw: number;
   investorPrincipalKrw: number;
   totalMarketValueKrw: number;
   companyDividendTransferRate: number;
-  managementFeeRate: number;
+  annualManagementFeeRate: number;
   monthlyInvestorDividendCapRate: number;
 };
 
@@ -28,7 +53,7 @@ export function calculateDividendAllocation(input: DividendAllocationInput) {
   const monthlyInvestorDividendCapRate = cappedRate(
     input.monthlyInvestorDividendCapRate
   );
-  const managementFeeRate = cappedRate(input.managementFeeRate);
+  const annualManagementFeeRate = cappedRate(input.annualManagementFeeRate);
 
   const companyPrincipalKrw = Math.max(totalMarketValueKrw - investorPrincipalKrw, 0);
   const dividendBaseKrw = investorPrincipalKrw + companyPrincipalKrw;
@@ -47,7 +72,10 @@ export function calculateDividendAllocation(input: DividendAllocationInput) {
     investorBaseDividendKrw + companyTransferredDividendKrw,
     actualDividendKrw
   );
-  const managementFeeKrw = investorGrossEntitlementKrw * managementFeeRate;
+  const managementFeeKrw = Math.min(
+    investorGrossEntitlementKrw,
+    investorPrincipalKrw * annualManagementFeeRate / 12
+  );
   const investorNetEntitlementKrw = Math.max(investorGrossEntitlementKrw - managementFeeKrw, 0);
   const investorDistributionPoolKrw = Math.min(
     investorNetEntitlementKrw,
@@ -76,7 +104,7 @@ export function calculateDividendAllocation(input: DividendAllocationInput) {
     companyTransferNeedKrw,
     companyTransferLimitKrw,
     companyTransferredDividendKrw,
-    managementFeeRate,
+    annualManagementFeeRate,
     investorGrossEntitlementKrw,
     managementFeeKrw,
     investorNetEntitlementKrw,

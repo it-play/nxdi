@@ -1,9 +1,12 @@
 import { LockKeyhole } from "lucide-react";
 import Link from "next/link";
+import { AdminCashForm } from "./AdminCashForm";
+import { cashLabel, portfolioAssets } from "@/lib/portfolio-assets";
 import { AdminHoldingForm } from "./AdminHoldingForm";
 import { DisclosureForm } from "./DisclosureForm";
 import { DividendAllocationCalculator } from "./DividendAllocationCalculator";
 import { MonthlyDividendRecordForm } from "./MonthlyDividendRecordForm";
+import { NotificationManager } from "./notifications/NotificationManager";
 import { ApiMutationForm } from "@/app/components/api-mutation-form";
 import { AuthNavActions, DataGsmLoginButton } from "@/app/components/auth-actions";
 import { PaginatedPanelTable } from "@/app/components/client-pagination";
@@ -22,11 +25,11 @@ import {
   TdsSelect,
   Top
 } from "@/app/components/tds";
-import { getAdminDashboard, getSession } from "@/lib/api";
+import { getAdminDashboard, getAdminNotifications, getSession } from "@/lib/api";
 import { FLASH_COOKIE_NAME, getFlashMessages } from "@/lib/flash";
 import { formatCurrency, formatDateTime, formatKrw, formatNumber, statusLabel } from "@/lib/format";
 import { stockPrimaryLabel, stockSecondaryLabel } from "@/lib/stock-display";
-import type { AppUser, IntentStatus } from "@/lib/types";
+import type { AppUser, IntentStatus, PayoutMode } from "@/lib/types";
 
 const ADMIN_DISCLOSURES_PAGE_SIZE = 8;
 const ADMIN_PORTFOLIO_PAGE_SIZE = 8;
@@ -34,6 +37,11 @@ const ADMIN_DIVIDEND_PAGE_SIZE = 8;
 const ADMIN_DETACHED_DIVIDEND_PAGE_SIZE = 8;
 const ADMIN_MONTHLY_DIVIDEND_PAGE_SIZE = 12;
 const ADMIN_INTENTS_PAGE_SIZE = 10;
+
+const PAYOUT_MODE_LABELS: Record<PayoutMode, string> = {
+  TOTAL_RETURN: "토탈 리턴",
+  MONTHLY_CASH: "월 현금 지급"
+};
 
 function statusClass(status: string): "accepted" | "rejected" | "pending" {
   if (status === "COMPLETED") return "accepted";
@@ -124,15 +132,14 @@ export default async function AdminPage() {
     roadmapEvents,
     roadmapToday,
     dividendPrincipalsByMonth,
+    investorBalances,
     policy
   } = dashboard;
   const flashMessages = await getFlashMessages();
-  const completedInvestment = store.investmentIntents
-    .filter((intent) => intent.status === "COMPLETED")
-    .reduce((sum, intent) => sum + intent.amountKrw, 0);
-  const completedWithdrawal = store.withdrawalIntents
-    .filter((intent) => intent.status === "COMPLETED")
-    .reduce((sum, intent) => sum + intent.amountKrw, 0);
+  const notifications = await getAdminNotifications().catch(() => null);
+  const assets = portfolioAssets(portfolio, { includeZeroBalanceCash: true });
+  const externalNetPrincipal = investorBalances.reduce((sum, balance) => sum + balance.netPrincipalKrw, 0);
+  const externalTotalCapital = investorBalances.reduce((sum, balance) => sum + balance.totalBalanceKrw, 0);
   const dividendRecordsBySymbol = new Map(
     dividendRecords.map((record) => [record.symbol.toUpperCase(), record])
   );
@@ -154,11 +161,12 @@ export default async function AdminPage() {
       />
 
       <Grid columns={4} className="mt-16">
-        <Metric label="완료 투자 의향" value={formatKrw(completedInvestment)} />
-        <Metric label="완료 출금 의향" value={formatKrw(completedWithdrawal)} />
+        <Metric label="외부 출자 총액" value={formatKrw(externalTotalCapital)} />
+        <Metric label="외부 순투자 원금" value={formatKrw(externalNetPrincipal)} />
         <Metric label="실배당 기록" value={`${monthlyDividendRecords.length}개월`} />
         <Metric label="포트폴리오 평가액" value={formatKrw(portfolio.totalMarketValueKrw)} />
       </Grid>
+
 
       <RoadmapEditor
         disclosures={disclosures}
@@ -243,7 +251,7 @@ export default async function AdminPage() {
           label="운영 포트폴리오 페이지"
           panelHeader={
             <div className="admin-panel-header">
-              <h2>보유 종목</h2>
+              <h2>보유 자산</h2>
               <Link
                 aria-label="운영종목 보유확인서 발급"
                 className="button secondary portfolio-certificate-link"
@@ -259,22 +267,20 @@ export default async function AdminPage() {
           search={{
             ariaLabel: "운영 포트폴리오 종목 검색",
             noResultsText: "일치하는 운영 종목이 없습니다.",
-            placeholder: "종목 검색",
-            texts: portfolio.holdings.map((holding) => [
-              holding.symbol,
-              holding.name,
-              holding.alias,
-              stockPrimaryLabel(holding),
-              stockSecondaryLabel(holding)
+            placeholder: "종목 또는 현금 검색",
+            texts: assets.map((asset) => asset.kind === "cash" ? `${cashLabel(asset.cash.currency)} ${asset.cash.currency}` : [
+              asset.holding.symbol,
+              asset.holding.name,
+              asset.holding.alias,
+              stockPrimaryLabel(asset.holding),
+              stockSecondaryLabel(asset.holding)
             ].filter(Boolean).join(" "))
           }}
         >
-          {portfolio.holdings.map((holding) => (
-            <tr key={holding.symbol}>
-              <td>
-                <AdminHoldingForm {...holding} />
-              </td>
-              <td>{formatKrw(holding.marketValueKrw)}</td>
+          {assets.map((asset) => (
+            <tr key={asset.id}>
+              <td>{asset.kind === "cash" ? <AdminCashForm cash={asset.cash} /> : <AdminHoldingForm {...asset.holding} />}</td>
+              <td>{formatKrw(asset.marketValueKrw)}</td>
             </tr>
           ))}
         </PaginatedPanelTable>
@@ -286,7 +292,7 @@ export default async function AdminPage() {
 
       <PaginatedPanelTable
           className="dividend-table"
-          colSpan={7}
+          colSpan={6}
           emptyText="포트폴리오 종목이 없습니다."
           header={
             <tr>
@@ -429,6 +435,45 @@ export default async function AdminPage() {
           ))}
         </PaginatedPanelTable>
 
+      <NotificationManager initialData={notifications} />
+
+      <SectionHeader
+        id="admin-investors"
+        title="투자자 현황"
+        description="완료된 투자·출금 의향과 토탈 리턴 편입액 기준의 현재 잔액입니다."
+      />
+
+      <PaginatedPanelTable
+          colSpan={5}
+          emptyText="잔액이 있는 투자자가 없습니다."
+          header={
+            <tr>
+              <th>투자자</th>
+              <th>수령 방식</th>
+              <th>순투자 원금</th>
+              <th>TR 편입액</th>
+              <th>합산 잔액</th>
+            </tr>
+          }
+          label="투자자 현황 페이지"
+          panelHeader={<h2>투자자 현황</h2>}
+          pageSize={ADMIN_INTENTS_PAGE_SIZE}
+        >
+          {investorBalances.map((balance) => (
+            <tr key={balance.userId}>
+              <td>
+                <strong>{balance.userName}</strong>
+                <br />
+                <MutedText>{balance.userEmail}</MutedText>
+              </td>
+              <td>{balance.payoutMode ? PAYOUT_MODE_LABELS[balance.payoutMode] : "미설정 (월 현금 지급)"}</td>
+              <td>{formatKrw(balance.netPrincipalKrw)}</td>
+              <td>{formatKrw(balance.totalReturnBalanceKrw)}</td>
+              <td><strong>{formatKrw(balance.totalBalanceKrw)}</strong></td>
+            </tr>
+          ))}
+        </PaginatedPanelTable>
+
       <SectionHeader
         id="admin-investments"
         title="투자 의향서"
@@ -523,11 +568,11 @@ export default async function AdminPage() {
       />
 
       <Panel>
-        <h2>의향별 지급액</h2>
+        <h2>투자자별 배당 계산</h2>
         <DividendAllocationCalculator
           defaultDividendMonth={monthlyDividendRecords[0]?.dividendMonth ?? roadmapToday.slice(0, 7)}
           companyDividendTransferRate={policy.companyDividendTransferRate}
-          managementFeeRate={policy.managementFeeRate}
+          annualManagementFeeRate={policy.annualManagementFeeRate}
           principalsByMonth={dividendPrincipalsByMonth}
           monthlyDividendRecords={monthlyDividendRecords}
           monthlyInvestorDividendCapRate={policy.monthlyInvestorDividendCapRate}

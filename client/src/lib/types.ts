@@ -82,7 +82,22 @@ export type Holding = {
   riskLevel?: HoldingRiskLevel;
 };
 
+export type PortfolioCashAsset = {
+  currency: "KRW" | "USD";
+  balance: number;
+  initialBalance: number;
+  initialCostBasisKrw: number;
+  version: number;
+  updatedAt: string;
+  marketValueKrw: number;
+  profitLossKrw: number;
+  profitLossRate?: number;
+};
+
 export type PortfolioOverview = {
+  cashAssets?: PortfolioCashAsset[];
+  securitiesMarketValueKrw?: number;
+  cashMarketValueKrw?: number;
   source: "manual";
   fetchedAt: string;
   exchangeRate: number;
@@ -144,6 +159,7 @@ export type DividendForecastLine = {
 };
 
 export type DividendForecast = {
+  cashAllocationKrw?: number;
   amountKrw: number;
   annualDividendKrw?: number;
   monthlyAverageKrw?: number;
@@ -160,6 +176,8 @@ export type PortfolioDividendSummary = {
   totalReturnRate?: number;
 };
 
+export type PayoutMode = "MONTHLY_CASH" | "TOTAL_RETURN";
+
 export type WithdrawalIntentReference = {
   completedNetInvestmentIntentKrw: number;
   pendingWithdrawalIntentKrw: number;
@@ -172,16 +190,6 @@ export type MarketCandle = {
   high: number;
   low: number;
   close: number;
-};
-
-export type MarketChart = {
-  symbol: string;
-  currency: "KRW" | "USD";
-  marketCountry: MarketCode;
-  candles: MarketCandle[];
-  previousClose?: number;
-  regularMarketPrice?: number;
-  changeRate?: number;
 };
 
 export type DisclosureTrade = {

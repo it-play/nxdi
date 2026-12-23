@@ -1,7 +1,9 @@
 import "server-only";
 
 import { cookies } from "next/headers";
+import { resolveApiOrigin } from "./api-origin";
 import type { RoadmapEvent } from "./roadmap";
+import type { NotificationsResponse } from "./notification-types";
 import type {
   AppStore,
   AppUser,
@@ -10,12 +12,11 @@ import type {
   DividendRecord,
   MarketCandle,
   MonthlyDividendRecord,
+  PayoutMode,
   PortfolioDividendSummary,
   PortfolioOverview,
   WithdrawalIntentReference
 } from "./types";
-
-const DEFAULT_API_ORIGIN = "https://kimtaeeun.site/nxdi-api";
 
 // The packages intentionally do not share runtime code. Keep these DTOs aligned with
 // server/src/routes/read.ts and server/src/application/read-models.ts.
@@ -30,13 +31,9 @@ export class ApiError extends Error {
   }
 }
 
-function apiOrigin() {
-  return (process.env.API_ORIGIN ?? process.env.NXDI_API_ORIGIN ?? DEFAULT_API_ORIGIN).replace(/\/$/, "");
-}
-
 async function apiFetch<T>(path: string): Promise<T> {
   const session = (await cookies()).get("nxdi_session");
-  const response = await fetch(`${apiOrigin()}${path}`, {
+  const response = await fetch(`${resolveApiOrigin()}${path}`, {
     headers: session ? { cookie: `nxdi_session=${session.value}` } : undefined,
     cache: "no-store"
   });
@@ -99,11 +96,18 @@ export type DisclosureResponse = {
   disclosure: Disclosure;
 };
 
+export type RealizedProfitLossDto = {
+  realizedProfitLossKrw: number;
+  realizedFxGainLossKrw: number;
+  unrecordedSaleCount: number;
+};
+
 export type StockResponse = {
   user: AppUser | null;
   holding: PortfolioOverview["holdings"][number];
   dividendRecord: DividendRecord | null;
   dailyChangeRate?: number;
+  realized: RealizedProfitLossDto;
   annualDividendKrw?: number;
   holdingDividendYield?: number;
   returnCandles: MarketCandle[];
@@ -131,7 +135,7 @@ export type ProductPolicyDto = {
   maxInvestmentKrw: number;
   externalInvestmentLimitRate: number;
   companyDividendTransferRate: number;
-  managementFeeRate: number;
+  annualManagementFeeRate: number;
   annualInvestorDividendCapRate: number;
   monthlyInvestorDividendCapRate: number;
 };
@@ -152,6 +156,18 @@ export type DividendAllocationIntentDto = {
   createdAt: string;
   updatedAt: string;
   eligibleFromMonth: string;
+  source: "INVESTMENT_INTENT" | "TOTAL_RETURN_ACCRUAL";
+  payoutMode: PayoutMode;
+};
+
+export type InvestorBalanceDto = {
+  userId: string;
+  userName: string;
+  userEmail: string;
+  payoutMode: PayoutMode | null;
+  netPrincipalKrw: number;
+  totalReturnBalanceKrw: number;
+  totalBalanceKrw: number;
 };
 
 export type SimulationResponse = {
@@ -166,6 +182,8 @@ export type SimulationResponse = {
 export type IntentsResponse = {
   user: AppUser;
   store: AppStore;
+  payoutMode: PayoutMode | null;
+  totalReturnAccruedKrw: number;
   withdrawalReference: WithdrawalIntentReference;
   investmentAvailability: InvestmentIntentAvailabilityDto;
   policy: ProductPolicyDto;
@@ -180,8 +198,8 @@ export type AdminDashboardResponse = {
   disclosures: Disclosure[];
   roadmapEvents: RoadmapEvent[];
   roadmapToday: string;
-  roadmapHorizon: string;
   dividendPrincipalsByMonth: Record<string, DividendAllocationIntentDto[]>;
+  investorBalances: InvestorBalanceDto[];
   policy: ProductPolicyDto;
 };
 
@@ -240,6 +258,15 @@ export async function getMyIntents() {
 export async function getAdminDashboard() {
   try {
     return await apiFetch<AdminDashboardResponse>("/api/admin/dashboard");
+  } catch (error) {
+    if (error instanceof ApiError && (error.status === 401 || error.status === 403)) return null;
+    throw error;
+  }
+}
+
+export async function getAdminNotifications() {
+  try {
+    return await apiFetch<NotificationsResponse>("/api/admin/notifications?mode=PRODUCTION");
   } catch (error) {
     if (error instanceof ApiError && (error.status === 401 || error.status === 403)) return null;
     throw error;

@@ -1,23 +1,24 @@
 ---
 name: write-pr
 description: Generate PR title, body, and labels from commits since the base branch, then create the PR on GitHub. Handles base branch detection, label selection, and PR creation end-to-end.
-allowed-tools: Bash(git *:*), Bash(bash *create-pr.sh:*), Bash(cat *:*), Read, Write
+allowed-tools: Bash(git *:*), Bash(gh repo view:*), Bash(gh pr view:*), Bash(bash *create-pr.sh:*), Bash(cat *:*), Read, Write
 ---
 
 ## Step 1 — Gather Context
 
-```bash
-git branch --show-current
-git log origin/develop..HEAD --oneline 2>/dev/null || git log --oneline -15
-git diff origin/develop...HEAD --stat 2>/dev/null || git diff HEAD~5...HEAD --stat
-git diff origin/develop...HEAD 2>/dev/null || git diff HEAD~5...HEAD
-```
-
-Also read the PR template:
+Use the repository at `origin` so a fork's upstream is not selected by accident. For an existing PR, use its actual base. For a new PR, use the repository's default branch unless the user specifies another base.
 
 ```bash
-cat .github/PULL_REQUEST_TEMPLATE.md
+git fetch origin
+CURRENT=$(git branch --show-current)
+REPO=$(git remote get-url origin)
+BASE=$(gh pr view "$CURRENT" --repo "$REPO" --json baseRefName -q .baseRefName 2>/dev/null || gh repo view "$REPO" --json defaultBranchRef -q .defaultBranchRef.name)
+git log "origin/$BASE..HEAD" --oneline
+git diff "origin/$BASE...HEAD" --stat
+git diff "origin/$BASE...HEAD"
 ```
+
+Read `.github/PULL_REQUEST_TEMPLATE.md` if present.
 
 ## Step 2 — Determine Labels
 
@@ -58,7 +59,7 @@ Ask the user which title to use (present options 1/2/3). Wait for the answer bef
 
 ## Step 5 — Create PR
 
-Run the creation script with the confirmed title and labels:
+Push the work branch to `origin` before creating the PR. Supply an optional fourth argument for an explicitly requested base branch.
 
 ```bash
 bash .agents/skills/write-pr/scripts/create-pr.sh "<confirmed-title>" "PR_BODY.md" "<label1>,<label2>"

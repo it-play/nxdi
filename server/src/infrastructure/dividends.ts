@@ -1,3 +1,5 @@
+import type { Prisma } from "@prisma/client";
+import { wakeNotifications } from "./notifications/signals.js";
 import { randomUUID } from "node:crypto";
 import type {
   DividendForecast,
@@ -10,13 +12,14 @@ import { monthlyDividendRecordId } from "../domain/monthly-dividend-record.js";
 import { portfolioCostBasisKrw } from "../domain/portfolio-math.js";
 import { mapWithConcurrency } from "./concurrency.js";
 import { fetchDividendRecordFromMarket } from "./market-data.js";
+import { rebuildMonthlyInvestorPayoutsFrom } from "./payouts.js";
 import { withMysqlNamedLock } from "./mysql-named-lock.js";
 import { prisma } from "./prisma.js";
 
 const DIVIDEND_RECORD_STALE_MS = 7 * 24 * 60 * 60 * 1000;
 
 function getNextPaymentMonth(months: number[]) {
-  const currentMonth = new Date().getMonth() + 1;
+  const currentMonth = new Date(Date.now() + 9 * 60 * 60 * 1000).getUTCMonth() + 1; // KST, independent of host TZ
   return months.find((month) => month >= currentMonth) ?? months[0];
 }
 
@@ -177,18 +180,6 @@ export async function syncDividendRecordsForSymbols(symbols: string[]) {
   return results;
 }
 
-export async function refreshStaleDividendRecords() {
-  const staleSince = new Date(Date.now() - DIVIDEND_RECORD_STALE_MS);
-  const staleRows = await prisma.dividendRecord.findMany({
-    where: { updatedAt: { lt: staleSince } },
-    select: { symbol: true, memo: true }
-  });
-
-  return syncDividendRecordsForSymbols(
-    staleRows.filter((row) => isMarketBackedDividendMemo(row.memo)).map((row) => row.symbol)
-  );
-}
-
 export async function syncScheduledDividendRecords() {
   const staleSince = new Date(Date.now() - DIVIDEND_RECORD_STALE_MS);
   const [holdings, staleRows] = await Promise.all([
@@ -204,8 +195,8 @@ export async function syncScheduledDividendRecords() {
   ]);
 }
 
-export async function readDividendRecords(): Promise<DividendRecord[]> {
-  const rows = await prisma.dividendRecord.findMany({ orderBy: { symbol: "asc" } });
+export async function readDividendRecords(db: Prisma.TransactionClient = prisma): Promise<DividendRecord[]> {
+  const rows = await db.dividendRecord.findMany({ orderBy: { symbol: "asc" } });
   return rows.map(mapDividendRecord);
 }
 
@@ -280,6 +271,8 @@ export async function upsertMonthlyDividendRecord(record: {
       referenceMarketValueKrw
     }
   });
+  await rebuildMonthlyInvestorPayoutsFrom(dividendMonth);
+  wakeNotifications();
 }
 
 export async function deleteMonthlyDividendRecord(dividendMonth: string) {
@@ -288,6 +281,7 @@ export async function deleteMonthlyDividendRecord(dividendMonth: string) {
   await prisma.monthlyDividendRecord.deleteMany({
     where: { dividendMonth: normalizedMonth }
   });
+  await rebuildMonthlyInvestorPayoutsFrom(normalizedMonth);
 }
 
 export async function getDividendRecord(symbol: string) {
@@ -347,6 +341,7 @@ export async function forecastDividend(
     : lines.reduce((sum, line) => sum + (line.annualDividendKrw ?? 0), 0);
   return {
     amountKrw,
+    cashAllocationKrw: amountKrw * ((portfolio.cashMarketValueKrw ?? 0) / total),
     annualDividendKrw,
     monthlyAverageKrw: typeof annualDividendKrw === "number" ? annualDividendKrw / 12 : undefined,
     dividendDataMissing,
@@ -354,8 +349,8 @@ export async function forecastDividend(
   };
 }
 
-export async function summarizePortfolioDividend(portfolio: PortfolioOverview) {
-  const dividendRecords = await readDividendRecords();
+export async function summarizePortfolioDividend(portfolio: PortfolioOverview, db: Prisma.TransactionClient = prisma) {
+  const dividendRecords = await readDividendRecords(db);
   const recordsBySymbol = dividendRecordsBySymbol(dividendRecords);
 
   let annualDividendKrw = 0;
@@ -372,7 +367,7 @@ export async function summarizePortfolioDividend(portfolio: PortfolioOverview) {
     annualDividendKrw += holding.quantity * dividendPerShareKrw(record, portfolio.exchangeRate);
   }
 
-  const costBasisKrw = portfolioCostBasisKrw(portfolio.holdings);
+  const costBasisKrw = portfolioCostBasisKrw(portfolio.holdings, portfolio.cashAssets);
   const completeAnnualDividendKrw = dividendDataMissing ? undefined : annualDividendKrw;
 
   return {
@@ -390,8 +385,4 @@ export async function summarizePortfolioDividend(portfolio: PortfolioOverview) {
         ? (portfolio.totalMarketValueKrw - costBasisKrw) / costBasisKrw
         : undefined
   };
-}
-
-export async function knownDividendRecords() {
-  return readDividendRecords();
 }
